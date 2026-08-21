@@ -50,6 +50,7 @@ class CropIoUMetric(BaseMetric):
                  output_dir: Optional[str] = None,
                  format_only: bool = False,
                  prefix: Optional[str] = None,
+                 class_names: Optional[Sequence[str]] = None,
                  **kwargs) -> None:
         super().__init__(collect_device=collect_device, prefix=prefix)
         self.num_classes=num_classes
@@ -61,6 +62,7 @@ class CropIoUMetric(BaseMetric):
         if self.output_dir and is_main_process():
             mkdir_or_exist(self.output_dir)
         self.format_only = format_only
+        self.class_names = class_names
 
     def process(self, data_batch, data_samples) -> None:
         """Process one batch of data and data_samples.
@@ -150,7 +152,11 @@ class CropIoUMetric(BaseMetric):
             total_area_intersect, total_area_union, total_area_pred_label,
             total_area_label, self.metrics, self.nan_to_num, self.beta)
 
-        class_names = range(self.num_classes)
+        # use class names if provided, otherwise class indices
+        if self.class_names is not None and len(self.class_names) == self.num_classes:
+            class_names = list(self.class_names)
+        else:
+            class_names = [str(i) for i in range(self.num_classes)]
 
         # summary table
         ret_metrics_summary = OrderedDict({
@@ -178,6 +184,13 @@ class CropIoUMetric(BaseMetric):
 
         print_log('per class results:', logger)
         print_log('\n' + class_table_data.get_string(), logger=logger)
+
+        # ===== per-class metrics for TensorBoard =====
+        # e.g. IoU_rapeseed / Fscore_wheat / Precision_rice / Recall_rice / Acc_background
+        for ret_metric, ret_metric_value in ret_metrics.items():
+            for class_id, class_metric_value in enumerate(ret_metric_value):
+                metrics[f'{ret_metric}_{class_names[class_id]}'] = float(
+                    np.round(class_metric_value * 100, 2))
 
         return metrics
 
